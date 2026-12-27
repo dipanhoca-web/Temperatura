@@ -16,6 +16,7 @@
       --c2: #059669;
       --c3: #d97706;
       --c4: #7c3aed;
+      --c5: #0891b2;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -28,7 +29,7 @@
     }
 
     .container {
-      max-width: 1100px;
+      max-width: 1150px;
       margin: 0 auto;
     }
 
@@ -57,7 +58,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 14px;
       margin-bottom: 20px;
     }
@@ -73,6 +74,19 @@
     .card-label { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
     .card-value { font-size: 1.9rem; font-weight: 700; }
     .card-meta { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+
+    .badge {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .itu-ok { background: #dcfce7; color: #166534; }
+    .itu-alerta { background: #fef9c3; color: #854d0e; }
+    .itu-mod { background: #ffedd5; color: #9a3412; }
+    .itu-sev { background: #fee2e2; color: #991b1b; }
 
     .dot {
       display: inline-block;
@@ -97,7 +111,7 @@
 
     .chart-wrap {
       position: relative;
-      height: 320px;
+      height: 300px;
       width: 100%;
     }
 
@@ -132,7 +146,7 @@
     <header>
       <div>
         <h1>Monitoramento de Temperatura</h1>
-        <p class="sub"> • ESP32 + 2x DS18B20 + SHT30-D</p>
+        <p class="sub">• ESP32 + 2x DS18B20 + SHT30-D</p>
       </div>
       <button onclick="carregarDados()">Atualizar agora</button>
     </header>
@@ -160,12 +174,25 @@
         <div class="card-value" id="v-umid">--</div>
         <div class="card-meta" id="m-umid">Aguardando...</div>
       </div>
+      <div class="card">
+        <div class="card-label"><span class="dot" style="background: var(--c5)"></span>ITU (Conforto Térmico)</div>
+        <div class="card-value" id="v-itu">--</div>
+        <div id="b-itu" class="badge itu-ok" style="display:none;">--</div>
+        <div class="card-meta" id="m-itu">Aguardando...</div>
+      </div>
     </div>
 
     <div class="chart-box">
       <h2>Histórico de Temperaturas (°C)</h2>
       <div class="chart-wrap">
         <canvas id="graficoTemp"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <h2>Histórico de ITU (Índice de Temperatura e Umidade)</h2>
+      <div class="chart-wrap" style="height: 240px;">
+        <canvas id="graficoItu"></canvas>
       </div>
     </div>
 
@@ -186,6 +213,7 @@
             <th>DS18B20 #2 (°C)</th>
             <th>Temp. Ar (°C)</th>
             <th>Umidade (%)</th>
+            <th>ITU</th>
           </tr>
         </thead>
         <tbody id="tabela-body"></tbody>
@@ -199,6 +227,7 @@
 
     let chartTemp = null;
     let chartUmid = null;
+    let chartItu = null;
 
     function parseNumero(str) {
       if (!str) return null;
@@ -208,12 +237,24 @@
       return n;
     }
 
+    function calcularITU(tempC, umidPct) {
+      if (tempC === null || umidPct === null) return null;
+      return (0.8 * tempC) + ((umidPct / 100) * (tempC - 14.4)) + 46.4;
+    }
+
+    function classificarITU(itu) {
+      if (itu === null) return { texto: "Sem dados", classe: "" };
+      if (itu < 68) return { texto: "Conforto (< 68)", classe: "itu-ok" };
+      if (itu < 72) return { texto: "Alerta leve (68–71,9)", classe: "itu-alerta" };
+      if (itu < 80) return { texto: "Estresse moderado (72–79,9)", classe: "itu-mod" };
+      return { texto: "Estresse severo (≥ 80)", classe: "itu-sev" };
+    }
+
     function parseCSV(texto) {
       const linhas = texto.trim().split(/\r?\n/);
       const dados = [];
 
       for (let i = 1; i < linhas.length; i++) {
-        // Divide respeitando aspas (caso a vírgula seja decimal)
         const cols = linhas[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g);
         if (!cols || cols.length < 5) continue;
 
@@ -222,22 +263,15 @@
         const t2 = parseNumero(cols[2]);
         const tar = parseNumero(cols[3]);
         const umid = parseNumero(cols[4]);
+        const itu = calcularITU(tar, umid);
 
-        dados.push({
-          dataHora,
-          t1,
-          t2,
-          tar,
-          umid,
-          rawT1: cols[1].replace(/"/g, "").trim(),
-          rawT2: cols[2].replace(/"/g, "").trim()
-        });
+        dados.push({ dataHora, t1, t2, tar, umid, itu });
       }
       return dados;
     }
 
     function formatar(val, sufixo) {
-      return val === null ? "Erro" : `${val.toFixed(1).replace(".", ",")} ${sufixo}`;
+      return val === null ? "Erro" : `${val.toFixed(1).replace(".", ",")} ${sufixo}`.trim();
     }
 
     function atualizarCards(dados) {
@@ -247,7 +281,7 @@
       const setCard = (idV, idM, val, sufixo, labelErro) => {
         const elV = document.getElementById(idV);
         const elM = document.getElementById(idM);
-        elV.textContent = val === null ? labelErro : `${val.toFixed(1).replace(".", ",")} ${sufixo}`;
+        elV.textContent = val === null ? labelErro : `${val.toFixed(1).replace(".", ",")} ${sufixo}`.trim();
         elV.classList.toggle("err", val === null);
         elM.textContent = `Última leitura: ${ult.dataHora}`;
       };
@@ -256,10 +290,21 @@
       setCard("v-t2", "m-t2", ult.t2, "°C", "Sem leitura");
       setCard("v-tar", "m-tar", ult.tar, "°C", "Sem leitura");
       setCard("v-umid", "m-umid", ult.umid, "%", "Sem leitura");
+      setCard("v-itu", "m-itu", ult.itu, "", "Sem leitura");
+
+      const badge = document.getElementById("b-itu");
+      if (ult.itu !== null) {
+        const status = classificarITU(ult.itu);
+        badge.textContent = status.texto;
+        badge.className = `badge ${status.classe}`;
+        badge.style.display = "inline-block";
+      } else {
+        badge.style.display = "none";
+      }
     }
 
     function atualizarGraficos(dados) {
-      const recentes = dados.slice(-60); // últimos 60 registros no gráfico
+      const recentes = dados.slice(-60);
       const labels = recentes.map(d => d.dataHora.split(" ")[1] || d.dataHora);
 
       if (chartTemp) chartTemp.destroy();
@@ -271,6 +316,22 @@
             { label: "DS18B20 #1", data: recentes.map(d => d.t1), borderColor: "#2563eb", backgroundColor: "#2563eb", tension: 0.25, spanGaps: true },
             { label: "DS18B20 #2", data: recentes.map(d => d.t2), borderColor: "#059669", backgroundColor: "#059669", tension: 0.25, spanGaps: true },
             { label: "Ar (SHT30)", data: recentes.map(d => d.tar), borderColor: "#d97706", backgroundColor: "#d97706", tension: 0.25, spanGaps: true }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false }
+        }
+      });
+
+      if (chartItu) chartItu.destroy();
+      chartItu = new Chart(document.getElementById("graficoItu"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "ITU", data: recentes.map(d => d.itu !== null ? Number(d.itu.toFixed(1)) : null), borderColor: "#0891b2", backgroundColor: "rgba(8,145,178,0.12)", fill: true, tension: 0.25, spanGaps: true }
           ]
         },
         options: {
@@ -302,6 +363,7 @@
       tbody.innerHTML = "";
 
       dados.slice(-20).reverse().forEach(d => {
+        const st = classificarITU(d.itu);
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td>${d.dataHora}</td>
@@ -309,6 +371,7 @@
           <td class="${d.t2 === null ? "err" : ""}">${d.t2 === null ? "Erro (-127)" : formatar(d.t2, "°C")}</td>
           <td>${formatar(d.tar, "°C")}</td>
           <td>${formatar(d.umid, "%")}</td>
+          <td>${d.itu === null ? "--" : `<strong>${formatar(d.itu, "")}</strong> <span class="badge ${st.classe}" style="margin:0 0 0 6px;">${st.texto.split(" (")[0]}</span>`}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -341,7 +404,7 @@
     }
 
     carregarDados();
-    setInterval(carregarDados, 60000); // atualiza a cada 1 min
+    setInterval(carregarDados, 60000);
   </script>
 </body>
 </html>
