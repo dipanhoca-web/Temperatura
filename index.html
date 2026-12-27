@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoramento de Temperatura - Pouso das Águias</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --c1: #2563eb;
+      --c2: #059669;
+      --c3: #d97706;
+      --c4: #7c3aed;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.4;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    h1 { font-size: 1.4rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+
+    button {
+      background: var(--text);
+      color: #fff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    }
+
+    .card-label { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    .card-value { font-size: 1.9rem; font-weight: 700; }
+    .card-meta { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+
+    .chart-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .chart-box h2, .table-box h2 {
+      font-size: 1.05rem;
+      margin-bottom: 12px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 320px;
+      width: 100%;
+    }
+
+    .table-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th { color: var(--muted); font-weight: 600; background: #fafafa; }
+    .err { color: #dc2626; font-weight: 600; }
+    .status { font-size: 0.85rem; color: var(--muted); margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Monitoramento de Temperatura</h1>
+        <p class="sub">Pouso das Águias • ESP32 + 2x DS18B20 + SHT30-D</p>
+      </div>
+      <button onclick="carregarDados()">Atualizar agora</button>
+    </header>
+
+    <div id="status" class="status">Carregando dados da planilha...</div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-label"><span class="dot" style="background: var(--c1)"></span>DS18B20 #1</div>
+        <div class="card-value" id="v-t1">--</div>
+        <div class="card-meta" id="m-t1">Aguardando...</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span class="dot" style="background: var(--c2)"></span>DS18B20 #2</div>
+        <div class="card-value" id="v-t2">--</div>
+        <div class="card-meta" id="m-t2">Aguardando...</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span class="dot" style="background: var(--c3)"></span>Temperatura do Ar (SHT30)</div>
+        <div class="card-value" id="v-tar">--</div>
+        <div class="card-meta" id="m-tar">Aguardando...</div>
+      </div>
+      <div class="card">
+        <div class="card-label"><span class="dot" style="background: var(--c4)"></span>Umidade do Ar (SHT30)</div>
+        <div class="card-value" id="v-umid">--</div>
+        <div class="card-meta" id="m-umid">Aguardando...</div>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <h2>Histórico de Temperaturas (°C)</h2>
+      <div class="chart-wrap">
+        <canvas id="graficoTemp"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-box">
+      <h2>Histórico de Umidade (%)</h2>
+      <div class="chart-wrap" style="height: 240px;">
+        <canvas id="graficoUmid"></canvas>
+      </div>
+    </div>
+
+    <div class="table-box">
+      <h2>Últimas 20 Leituras</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Data/Hora</th>
+            <th>DS18B20 #1 (°C)</th>
+            <th>DS18B20 #2 (°C)</th>
+            <th>Temp. Ar (°C)</th>
+            <th>Umidade (%)</th>
+          </tr>
+        </thead>
+        <tbody id="tabela-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // COLE AQUI O LINK CSV PUBLICADO DA SUA PLANILHA:
+    const CSV_URL = "COLE_AQUI_O_LINK_CSV_DA_SUA_PLANILHA";
+
+    let chartTemp = null;
+    let chartUmid = null;
+
+    function parseNumero(str) {
+      if (!str) return null;
+      const limpo = str.trim().replace(/"/g, "").replace(",", ".");
+      const n = parseFloat(limpo);
+      if (isNaN(n) || n <= -100) return null; // ignora erro -127 do DS18B20
+      return n;
+    }
+
+    function parseCSV(texto) {
+      const linhas = texto.trim().split(/\r?\n/);
+      const dados = [];
+
+      for (let i = 1; i < linhas.length; i++) {
+        // Divide respeitando aspas (caso a vírgula seja decimal)
+        const cols = linhas[i].match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g);
+        if (!cols || cols.length < 5) continue;
+
+        const dataHora = cols[0].replace(/"/g, "").trim();
+        const t1 = parseNumero(cols[1]);
+        const t2 = parseNumero(cols[2]);
+        const tar = parseNumero(cols[3]);
+        const umid = parseNumero(cols[4]);
+
+        dados.push({
+          dataHora,
+          t1,
+          t2,
+          tar,
+          umid,
+          rawT1: cols[1].replace(/"/g, "").trim(),
+          rawT2: cols[2].replace(/"/g, "").trim()
+        });
+      }
+      return dados;
+    }
+
+    function formatar(val, sufixo) {
+      return val === null ? "Erro" : `${val.toFixed(1).replace(".", ",")} ${sufixo}`;
+    }
+
+    function atualizarCards(dados) {
+      if (!dados.length) return;
+      const ult = dados[dados.length - 1];
+
+      const setCard = (idV, idM, val, sufixo, labelErro) => {
+        const elV = document.getElementById(idV);
+        const elM = document.getElementById(idM);
+        elV.textContent = val === null ? labelErro : `${val.toFixed(1).replace(".", ",")} ${sufixo}`;
+        elV.classList.toggle("err", val === null);
+        elM.textContent = `Última leitura: ${ult.dataHora}`;
+      };
+
+      setCard("v-t1", "m-t1", ult.t1, "°C", "Sem leitura");
+      setCard("v-t2", "m-t2", ult.t2, "°C", "Sem leitura");
+      setCard("v-tar", "m-tar", ult.tar, "°C", "Sem leitura");
+      setCard("v-umid", "m-umid", ult.umid, "%", "Sem leitura");
+    }
+
+    function atualizarGraficos(dados) {
+      const recentes = dados.slice(-60); // últimos 60 registros no gráfico
+      const labels = recentes.map(d => d.dataHora.split(" ")[1] || d.dataHora);
+
+      if (chartTemp) chartTemp.destroy();
+      chartTemp = new Chart(document.getElementById("graficoTemp"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "DS18B20 #1", data: recentes.map(d => d.t1), borderColor: "#2563eb", backgroundColor: "#2563eb", tension: 0.25, spanGaps: true },
+            { label: "DS18B20 #2", data: recentes.map(d => d.t2), borderColor: "#059669", backgroundColor: "#059669", tension: 0.25, spanGaps: true },
+            { label: "Ar (SHT30)", data: recentes.map(d => d.tar), borderColor: "#d97706", backgroundColor: "#d97706", tension: 0.25, spanGaps: true }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false }
+        }
+      });
+
+      if (chartUmid) chartUmid.destroy();
+      chartUmid = new Chart(document.getElementById("graficoUmid"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "Umidade (%)", data: recentes.map(d => d.umid), borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)", fill: true, tension: 0.25, spanGaps: true }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false }
+        }
+      });
+    }
+
+    function atualizarTabela(dados) {
+      const tbody = document.getElementById("tabela-body");
+      tbody.innerHTML = "";
+
+      dados.slice(-20).reverse().forEach(d => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${d.dataHora}</td>
+          <td class="${d.t1 === null ? "err" : ""}">${d.t1 === null ? "Erro (-127)" : formatar(d.t1, "°C")}</td>
+          <td class="${d.t2 === null ? "err" : ""}">${d.t2 === null ? "Erro (-127)" : formatar(d.t2, "°C")}</td>
+          <td>${formatar(d.tar, "°C")}</td>
+          <td>${formatar(d.umid, "%")}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function carregarDados() {
+      const status = document.getElementById("status");
+      if (CSV_URL.includes("COLE_AQUI")) {
+        status.textContent = "Cole o link CSV da sua planilha na variável CSV_URL dentro do index.html.";
+        return;
+      }
+
+      try {
+        status.textContent = "Atualizando...";
+        const resp = await fetch(`${CSV_URL}&t=${Date.now()}`);
+        if (!resp.ok) throw new Error("Falha ao baixar CSV");
+        const texto = await resp.text();
+        const dados = parseCSV(texto);
+
+        atualizarCards(dados);
+        atualizarGraficos(dados);
+        atualizarTabela(dados);
+
+        const agora = new Date().toLocaleTimeString("pt-BR");
+        status.textContent = `${dados.length} leituras carregadas • Atualizado às ${agora}`;
+      } catch (err) {
+        status.textContent = "Erro ao carregar dados. Confira se a planilha está publicada como CSV.";
+        console.error(err);
+      }
+    }
+
+    carregarDados();
+    setInterval(carregarDados, 60000); // atualiza a cada 1 min
+  </script>
+</body>
+</html>
